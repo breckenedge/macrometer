@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Macro Meter</title>
+
+    <meta name="viewport" content="user-scalable=no, width=device-width"/>
+
+    <style type="text/css">
+      html {
+        font-family: sans-serif;
+        font-size: 11pt;
+      }
+
+      body {
+        background-color: whitesmoke;
+        margin: 0;
+        padding: 0.5rem;
+      }
+
+      fieldset.a {
+        border: 1px solid lightgray;
+        border-radius: 0.25rem;
+        margin-bottom: 1rem;
+        padding: 0.5rem;
+      }
+
+      legend.a {
+        color: slategray;
+      }
+
+      .input-row {
+        display: flex;
+        gap: 0.5rem;
+      }
+
+      .input-row:not(:last-child) {
+        margin-bottom: 0.5rem;
+      }
+
+      .input-group {
+        flex-grow: 1;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .input-group label {
+        text-align: left;
+        color: slategray;
+      }
+
+      .input-group input {
+        flex-grow: 1;
+        padding: 0.25rem;
+        background-color: white;
+        min-width: 0;
+        text-align: left;
+        border-width: 0;
+        border-radius: 0.25rem;
+      }
+
+      table.a th {
+        font-weight: normal;
+        color: slategray; 
+      }
+    
+      table.a th, table.a td {
+        text-align: left;
+      }
+
+      .button-block {
+        display: block;
+        padding: 0.5rem;
+        background-color: slategray;
+        color: white;
+        border-width: 0;
+        border-radius: 0.25rem;
+      }
+    </style>
+
+    <script>
+      function formatDate(d) {
+        const year = d.getFullYear();
+        const month = (d.getMonth() + 1).toString().padStart(2, "0");
+        const date = d.getDate().toString().padStart(2, "0");
+        return `${year}-${month}-${date}`;
+      }
+
+      window.addEventListener("DOMContentLoaded", () => {
+        const goalsForm = document.getElementById("goals");
+        const goalFields = {
+          calories: document.getElementById("goals.calories"),
+          carb: document.getElementById("goals.carb"),
+          protein: document.getElementById("goals.protein"),
+          fat: document.getElementById("goals.fat"),
+        };
+        const trackFields = {
+          calories: document.getElementById("track.calories"),
+          carb: document.getElementById("track.carb"),
+          protein: document.getElementById("track.protein"),
+          fat: document.getElementById("track.fat"),
+        };
+        const remainingFields = {
+          calories: document.getElementById("remaining.calories"),
+          carb: document.getElementById("remaining.carb"),
+          protein: document.getElementById("remaining.protein"),
+          fat: document.getElementById("remaining.fat"),
+        };
+        const trackForm = document.getElementById("track");
+        const history = document.getElementById("history");
+
+        goalsForm.addEventListener("submit", (event) => {
+          event.preventDefault();
+          const goals = {
+            calories: parseInt(goalFields.calories.value),
+            carb: parseInt(goalFields.carb.value),
+            protein: parseInt(goalFields.protein.value),
+            fat: parseInt(goalFields.fat.value),
+          }
+          localStorage.setItem("goals", JSON.stringify(goals));
+          loadRemaining();
+        });
+
+        function storeEvent({date, calories, carb, protein, fat}) {
+          const eventsJSON = localStorage.getItem("events") || "{}";
+          const events = JSON.parse(eventsJSON);
+          events[Date.now()] = {date: formatDate(date), calories, carb, protein, fat};
+          localStorage.setItem("events", JSON.stringify(events));
+        }
+
+        trackForm.addEventListener("submit", (event) => {
+          event.preventDefault();
+
+          const date = new Date();
+          const calories = parseInt(trackFields.calories.value);
+          const carb = parseInt(trackFields.carb.value);
+          const protein = parseInt(trackFields.protein.value);
+          const fat = parseInt(trackFields.fat.value);
+
+          storeEvent({date, calories, carb, protein, fat});
+
+          ["calories", "carb", "protein", "fat"].forEach((fieldName) => {
+            trackFields[fieldName].setAttribute("value", "");
+          });
+
+          loadHistory();
+          loadRemaining();
+        })
+
+        function loadGoals() {
+          const goalsJSON = localStorage.getItem("goals") || "{}";
+          const goals = JSON.parse(goalsJSON);
+
+          ["calories", "carb", "protein", "fat"].forEach((fieldName) => {
+            goalFields[fieldName].value = goals[fieldName];
+          });
+        }
+
+        function deleteEvent(event, key) {
+          event.preventDefault();
+          if (confirm("Are you sure?")) {
+            const eventsJSON = localStorage.getItem("events") || "{}";
+            const events = JSON.parse(eventsJSON);
+            delete(events[key]);
+            localStorage.setItem("events", JSON.stringify(events));
+          };
+          loadHistory();
+          loadRemaining();
+        };
+
+        function loadHistory() {
+          history.innerHTML = "";
+
+          const eventsJSON = localStorage.getItem("events") || "{}";
+          const events = JSON.parse(eventsJSON);
+
+          Object.keys(events).forEach((key) => {
+            const event = events[key];
+            const row = document.createElement("tr");
+            ["date", "calories", "carb", "protein", "fat"].forEach((key) => {
+              const cell = document.createElement("td");
+              cell.innerText = event[key];
+              row.appendChild(cell);
+            });
+            const deleteCell = document.createElement("td");
+            const deleteButton = document.createElement("button");
+            deleteButton.addEventListener("click", (evt) => {
+              deleteEvent(evt, key);
+            });
+            deleteButton.innerText = "Delete";
+            deleteCell.appendChild(deleteButton);
+            row.appendChild(deleteCell)
+            history.appendChild(row);
+          });
+        }
+
+        function loadRemaining() {
+          const eventsJSON = localStorage.getItem("events") || "{}";
+          const events = JSON.parse(eventsJSON);
+          const goalsJSON = localStorage.getItem("goals") || "{}";
+          const goals = JSON.parse(goalsJSON);
+          const remaining = {
+            calories: goals.calories,
+            carb: goals.carb,
+            protein: goals.protein,
+            fat: goals.fat,
+          }
+
+          Object.keys(events).forEach((key) => {
+            if (events[key].date === formatDate(new Date)) {
+              remaining.calories = remaining.calories - events[key].calories;
+              remaining.carb = remaining.carb - events[key].carb;
+              remaining.protein = remaining.protein - events[key].protein;
+              remaining.fat = remaining.fat - events[key].fat;
+            }
+          });
+
+          remainingFields.calories.innerText = remaining.calories || 0;
+          remainingFields.carb.innerText = remaining.carb || 0;
+          remainingFields.protein.innerText = remaining.protein || 0;
+          remainingFields.fat.innerText = remaining.fat || 0;
+        }
+
+        loadGoals();
+        loadHistory();
+        loadRemaining();
+      });
+    </script>
+  </head>
+  <body>
+    <form id="goals">
+      <fieldset class="a">
+        <legend class="a">Daily Macro Targets</legend>
+
+        <div class="input-row">
+          <div class="input-group">
+            <label for="goals.calories">Calories</label>
+            <input type="number" required id="goals.calories" min="0" max="9999"/>
+          </div>
+
+          <div class="input-group">
+            <label for="goals.carb">Carb</label>
+            <input type="number" required id="goals.carb" min="0" max="999"/>
+          </div>
+
+          <div class="input-group">
+            <label for="goals.protein">Protein</label>
+            <input type="number" required id="goals.protein" min="0" max="999"/>
+          </div>
+
+          <div class="input-group">
+            <label for="goals.fat">Fat</label>
+            <input type="number" required id="goals.fat" min="0" max="999"/>
+          </div>
+        </div>
+
+        <div class="input-group">
+          <button class="button-block">Save</button>
+        </div>
+      </fieldset>
+    </form>
+
+    <fieldset class="a">
+      <legend class="a">Remaining Macros for Today</legend>
+
+      <div class="input-row">
+        <div class="input-group">
+          <label>Calories</label>
+          <div id="remaining.calories"></div>
+        </div>
+ 
+        <div class="input-group">
+          <label>Carb</label>
+          <div id="remaining.carb"></div>
+        </div>
+
+        <div class="input-group">
+          <label>Protein</label>
+          <div id="remaining.protein"></div>
+        </div>
+
+        <div class="input-group">
+          <label>Fat</label>
+          <div id="remaining.fat"></div>
+        </div>
+      </div>
+    </fieldset>
+
+    <form id="track">
+      <fieldset class="a">
+        <legend class="a">Track Meal</legend>
+
+        <div class="input-row">
+          <div class="input-group">
+            <label for="track.calories">Calories</label>
+            <input type="number" required id="track.calories" min="0" max="9999"/>
+          </div>
+
+          <div class="input-group">
+            <label for="track.carb">Carb</label>
+            <input type="number" required id="track.carb" min="0" max="999"/>
+          </div>
+
+          <div class="input-group">
+            <label for="track.protein">Protein</label>
+            <input type="number" required id="track.protein" min="0" max="999"/>
+          </div>
+
+          <div class="input-group">
+            <label for="track.fat">Fat</label>
+            <input type="number" required id="track.fat" min="0" max="999"/>
+          </div>
+        </div>
+
+        <div class="input-group">
+          <button class="button-block">Track</button>
+        </div>
+      </fieldset>
+    </form>
+
+    <fieldset class="a">
+      <legend class="a">History</legend>
+
+      <table width="100%" cellpadding="0" cellspacing="0" class="a">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Calories</th>
+            <th>Carb</th>
+            <th>Protein</th>
+            <th>Fat</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="history">
+        </tbody>
+      </table>
+    </fieldset>
+  </body>
+</html>
