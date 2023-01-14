@@ -41,21 +41,29 @@
         flex-grow: 1;
         display: flex;
         flex-direction: column;
+        background-color: white;
+        border: 1px solid lightgray;
+        border-radius: 0.25rem;
+        padding: 0.25rem;
       }
 
-      .input-group label {
+      .input-group label,
+      .label {
         text-align: left;
         color: slategray;
+        font-size: 0.9rem;
       }
 
       .input-group input {
         flex-grow: 1;
-        padding: 0.25rem;
-        background-color: white;
         min-width: 0;
         text-align: left;
         border-width: 0;
         border-radius: 0.25rem;
+        font-size: 1rem;
+        background-color: transparent;
+        outline: none;
+        padding: 0;
       }
 
       table.a th {
@@ -68,12 +76,18 @@
       }
 
       .button-block {
-        display: block;
+        width: 100%;
         padding: 0.5rem;
         background-color: slategray;
         color: white;
         border-width: 0;
         border-radius: 0.25rem;
+      }
+
+      #search-results {
+        max-height: 10rem;
+        overflow-y: scroll;
+        overflow-x: hidden;
       }
     </style>
 
@@ -85,13 +99,47 @@
         return `${year}-${month}-${date}`;
       }
 
+      function storeObject(key, object) {
+        localStorage.setItem(key, JSON.stringify(object));
+      }
+
+      function getObject(key) {
+        const objectJSON = localStorage.getItem(key)
+        if (!objectJSON) { return };
+        return JSON.parse(objectJSON);
+      }
+
+      function debounce(fn, ms) {
+        let t = { promise: null, cancel: _ => void 0 }
+
+        return async (...args) => {
+          try {
+            t.cancel();
+            t = defer(ms);
+            await t.promise;
+            await fn(...args);
+          }
+          catch (_) { }
+        }
+      }
+
+      function defer(ms) {
+        let cancel, promise = new Promise((resolve, reject) => {
+          cancel = reject;
+          setTimeout(resolve, ms);
+        })
+        return { promise, cancel }
+      }
+
       window.addEventListener("DOMContentLoaded", () => {
-        const goalsForm = document.getElementById("goals");
-        const goalFields = {
-          calories: document.getElementById("goals.calories"),
-          carb: document.getElementById("goals.carb"),
-          protein: document.getElementById("goals.protein"),
-          fat: document.getElementById("goals.fat"),
+        const settingsForm = document.getElementById("settings");
+        const settingsFields = {
+          calories: document.getElementById("settings.calories"),
+          carb: document.getElementById("settings.carb"),
+          protein: document.getElementById("settings.protein"),
+          fat: document.getElementById("settings.fat"),
+          nutritionxApiId: document.getElementById("settings.nutritionx-api-id"),
+          nutritionxApiKey: document.getElementById("settings.nutritionx-api-key"),
         };
         const trackFields = {
           calories: document.getElementById("track.calories"),
@@ -105,26 +153,84 @@
           protein: document.getElementById("remaining.protein"),
           fat: document.getElementById("remaining.fat"),
         };
+        const searchForm = document.getElementById("search");
+        const searchQueryField = document.getElementById("search.query");
+        const searchResultsOutlet = document.getElementById("search-results");
         const trackForm = document.getElementById("track");
         const history = document.getElementById("history");
-
-        goalsForm.addEventListener("submit", (event) => {
+ 
+        searchForm.addEventListener("submit", querySearchResults);
+        searchQueryField.addEventListener("keyup", debounce(querySearchResults, 300));
+ 
+        function querySearchResults(event) {
           event.preventDefault();
-          const goals = {
-            calories: parseInt(goalFields.calories.value),
-            carb: parseInt(goalFields.carb.value),
-            protein: parseInt(goalFields.protein.value),
-            fat: parseInt(goalFields.fat.value),
+          const { nutritionxApiId, nutritionxApiKey } = getObject("settings");
+
+          if (!nutritionxApiId || !nutritionxApiKey) { return }
+
+          const query = searchQueryField.value;
+
+          if (!query || query.length < 4) {
+            updateSearchResults([]);
+            return
           }
-          localStorage.setItem("goals", JSON.stringify(goals));
+
+          const searchUrl = `https://trackapi.nutritionix.com/v2/search/instant?query=${encodeURI(query)}`;
+
+          fetch(searchUrl, {
+            headers: {
+              "x-app-id": nutritionxApiId,
+              "x-app-key": nutritionxApiKey,
+            }
+          }).then((response) => {
+            if (response.ok) { return response.json() }
+            throw "Error fetching results."
+          }).then((data) => {
+            updateSearchResults(data);
+          }).catch((error) => {
+            console.error(error);
+          });
+        }
+
+        function updateSearchResults(results) {
+          searchResultsOutlet.innerHTML = "";
+
+          results.common.forEach((result) => {
+            const row = document.createElement("div");
+            const label = document.createElement("label");
+            const input = document.createElement("input");
+            input.setAttribute("type", "radio");
+            input.setAttribute("name", "selected-food")
+            label.appendChild(input);
+            label.appendChild(document.createTextNode(result.food_name))
+            input.addEventListener("click", () => selectSearchResult(result));
+            row.appendChild(label);
+            searchResultsOutlet.appendChild(row);
+          });
+        }
+
+        function selectSearchResult(result) {
+          console.info(result);
+        }
+
+        settingsForm.addEventListener("submit", (event) => {
+          event.preventDefault();
+          const settings = {
+            calories: parseInt(settingsFields.calories.value),
+            carb: parseInt(settingsFields.carb.value),
+            protein: parseInt(settingsFields.protein.value),
+            fat: parseInt(settingsFields.fat.value),
+            nutritionxApiId: settingsFields.nutritionxApiId.value,
+            nutritionxApiKey: settingsFields.nutritionxApiKey.value,
+          }
+          storeObject("settings", settings);
           loadRemaining();
         });
 
         function storeEvent({date, calories, carb, protein, fat}) {
-          const eventsJSON = localStorage.getItem("events") || "{}";
-          const events = JSON.parse(eventsJSON);
+          const events = getObject("events") || {};
           events[Date.now()] = {date: formatDate(date), calories, carb, protein, fat};
-          localStorage.setItem("events", JSON.stringify(events));
+          storeObject("events", events);
         }
 
         trackForm.addEventListener("submit", (event) => {
@@ -139,29 +245,37 @@
           storeEvent({date, calories, carb, protein, fat});
 
           ["calories", "carb", "protein", "fat"].forEach((fieldName) => {
-            trackFields[fieldName].setAttribute("value", "");
+            trackFields[fieldName].value = "";
           });
 
           loadHistory();
           loadRemaining();
-        })
+        });
 
-        function loadGoals() {
-          const goalsJSON = localStorage.getItem("goals") || "{}";
-          const goals = JSON.parse(goalsJSON);
+        function loadSettings() {
+          const settings = getObject("settings") || {};
 
-          ["calories", "carb", "protein", "fat"].forEach((fieldName) => {
-            goalFields[fieldName].value = goals[fieldName];
+          ["calories", "carb", "protein", "fat", "nutritionxApiId", "nutritionxApiKey"].forEach((fieldName) => {
+            if (!settings[fieldName]) { return }
+
+            settingsFields[fieldName].value = settings[fieldName];
           });
         }
+
+        settingsFields.nutritionxApiKey.addEventListener("focus", (event) => {
+          event.target.setAttribute("type", "text");
+        });
+
+        settingsFields.nutritionxApiKey.addEventListener("blur", (event) => {
+          event.target.setAttribute("type", "password");
+        });
 
         function deleteEvent(event, key) {
           event.preventDefault();
           if (confirm("Are you sure?")) {
-            const eventsJSON = localStorage.getItem("events") || "{}";
-            const events = JSON.parse(eventsJSON);
+            const events = getObject("events") || {};
             delete(events[key]);
-            localStorage.setItem("events", JSON.stringify(events));
+            storeObject("events", events);
           };
           loadHistory();
           loadRemaining();
@@ -170,8 +284,7 @@
         function loadHistory() {
           history.innerHTML = "";
 
-          const eventsJSON = localStorage.getItem("events") || "{}";
-          const events = JSON.parse(eventsJSON);
+          const events = getObject("events") || {};
 
           Object.keys(events).forEach((key) => {
             const event = events[key];
@@ -194,15 +307,13 @@
         }
 
         function loadRemaining() {
-          const eventsJSON = localStorage.getItem("events") || "{}";
-          const events = JSON.parse(eventsJSON);
-          const goalsJSON = localStorage.getItem("goals") || "{}";
-          const goals = JSON.parse(goalsJSON);
+          const events = getObject("events") || {};
+          const settings = getObject("settings") || {};
           const remaining = {
-            calories: goals.calories,
-            carb: goals.carb,
-            protein: goals.protein,
-            fat: goals.fat,
+            calories: settings.calories,
+            carb: settings.carb,
+            protein: settings.protein,
+            fat: settings.fat,
           }
 
           Object.keys(events).forEach((key) => {
@@ -220,74 +331,61 @@
           remainingFields.fat.innerText = remaining.fat || 0;
         }
 
-        loadGoals();
+        loadSettings();
         loadHistory();
         loadRemaining();
       });
     </script>
   </head>
   <body>
-    <form id="goals">
-      <fieldset class="a">
-        <legend class="a">Daily Macro Targets</legend>
-
-        <div class="input-row">
-          <div class="input-group">
-            <label for="goals.calories">Calories</label>
-            <input type="number" required id="goals.calories" min="0" max="9999"/>
-          </div>
-
-          <div class="input-group">
-            <label for="goals.carb">Carb</label>
-            <input type="number" required id="goals.carb" min="0" max="999"/>
-          </div>
-
-          <div class="input-group">
-            <label for="goals.protein">Protein</label>
-            <input type="number" required id="goals.protein" min="0" max="999"/>
-          </div>
-
-          <div class="input-group">
-            <label for="goals.fat">Fat</label>
-            <input type="number" required id="goals.fat" min="0" max="999"/>
-          </div>
-        </div>
-
-        <div class="input-group">
-          <button class="button-block">Save</button>
-        </div>
-      </fieldset>
-    </form>
-
     <fieldset class="a">
       <legend class="a">Remaining Macros for Today</legend>
 
-      <div class="input-row">
-        <div class="input-group">
-          <label>Calories</label>
+      <div style="display: flex; gap: 0.5rem; justify-content: space-between;">
+        <div>
+          <div class="label">Calories</div>
           <div id="remaining.calories"></div>
         </div>
  
-        <div class="input-group">
-          <label>Carb</label>
+        <div>
+          <div class="label">Carb</div>
           <div id="remaining.carb"></div>
         </div>
 
-        <div class="input-group">
-          <label>Protein</label>
+        <div>
+          <div class="label">Protein</div>
           <div id="remaining.protein"></div>
         </div>
 
-        <div class="input-group">
-          <label>Fat</label>
+        <div>
+          <div class="label">Fat</div>
           <div id="remaining.fat"></div>
         </div>
       </div>
     </fieldset>
 
+    <h2>Track</h2>
+
+    <form id="search">
+      <fieldset class="a">
+        <legend class="a">Search for Food</legend>
+
+        <div class="input-row">
+          <div class="input-group">
+            <label for="search.query">Search</label>
+            <input type="text" id="search.query">
+          </div>
+        </div>
+
+        <div id="search-results"></div>
+
+        <button style="display: none">Search</button>
+      </fieldset>
+    </form>
+
     <form id="track">
       <fieldset class="a">
-        <legend class="a">Track Meal</legend>
+        <legend class="a">Track Macros</legend>
 
         <div class="input-row">
           <div class="input-group">
@@ -311,29 +409,75 @@
           </div>
         </div>
 
-        <div class="input-group">
-          <button class="button-block">Track</button>
-        </div>
+        <button class="button-block">Track</button>
       </fieldset>
     </form>
 
-    <fieldset class="a">
-      <legend class="a">History</legend>
+    <h2>History</h2>
 
-      <table width="100%" cellpadding="0" cellspacing="0" class="a">
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Calories</th>
-            <th>Carb</th>
-            <th>Protein</th>
-            <th>Fat</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody id="history">
-        </tbody>
-      </table>
-    </fieldset>
+    <table width="100%" cellpadding="0" cellspacing="0" class="a">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Calories</th>
+          <th>Carb</th>
+          <th>Protein</th>
+          <th>Fat</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="history">
+      </tbody>
+    </table>
+
+    <form id="settings">
+      <h2>Settings</h2>
+
+      <fieldset class="a">
+        <legend class="a">Daily Macro Targets</legend>
+
+        <div class="input-row">
+          <div class="input-group">
+            <label for="settings.calories">Calories</label>
+            <input type="number" id="settings.calories" min="0" max="9999"/>
+          </div>
+
+          <div class="input-group">
+            <label for="settings.carb">Carb</label>
+            <input type="number" id="settings.carb" min="0" max="999"/>
+          </div>
+
+          <div class="input-group">
+            <label for="settings.protein">Protein</label>
+            <input type="number" id="settings.protein" min="0" max="999"/>
+          </div>
+
+          <div class="input-group">
+            <label for="settings.fat">Fat</label>
+            <input type="number" id="settings.fat" min="0" max="999"/>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset class="a">
+        <legend class="a">API</legend>
+  
+        <div class="input-row">
+          <div class="input-group">
+            <label for="settings.nutritionx-api-id">NutritionX API ID</label>
+            <input id="settings.nutritionx-api-id">
+          </div>
+        </div>
+
+        <div class="input-row">
+          <div class="input-group">
+            <label for="settings.nutritionx-api-key">NutritionX API Key</label>
+            <input type="password" id="settings.nutritionx-api-key">
+          </div>
+        </div>
+      </fieldset>
+
+      <button class="button-block">Save</button>
+    </form>
   </body>
 </html>
