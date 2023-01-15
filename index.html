@@ -418,6 +418,12 @@
         loadSettings();
         loadHistory();
         loadRemaining({flash: false});
+
+        // Prevent Safari trying to fill out these fields.
+        setTimeout(() => {
+          settingsFields.nutritionxApiId.removeAttribute("disabled");
+          settingsFields.nutritionxApiKey.removeAttribute("disabled");
+        }, 100);
       });
     </script>
   </head>
@@ -550,14 +556,14 @@
         <div class="input-row">
           <div class="input-group">
             <label for="settings.nutritionx-api-id" class="label">NutritionX API ID</label>
-            <input id="settings.nutritionx-api-id">
+            <input id="settings.nutritionx-api-id" value="" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" disabled>
           </div>
         </div>
 
         <div class="input-row">
           <div class="input-group">
             <label for="settings.nutritionx-api-key" class="label">NutritionX API Key</label>
-            <input type="password" id="settings.nutritionx-api-key">
+            <input type="password" id="settings.nutritionx-api-key" value="" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" disabled>
           </div>
         </div>
       </fieldset>
