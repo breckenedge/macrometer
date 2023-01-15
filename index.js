@@ -318,4 +318,22 @@ window.addEventListener("DOMContentLoaded", () => {
     settingsFields.nutritionxApiId.removeAttribute("disabled");
     settingsFields.nutritionxApiKey.removeAttribute("disabled");
   }, 1000);
+
+  Array.from(document.getElementsByClassName("tabs")).forEach((tagContainer) => {
+    const allTabs = Array.from(tagContainer.querySelectorAll(".tab-content"));
+    const allTabLinks = Array.from(tagContainer.querySelectorAll(".tab-list a"))
+
+    tagContainer.querySelectorAll(".tab-list a").forEach((tabLink) => {
+      const tab = tagContainer.querySelector(tabLink.getAttribute("href"));
+      const otherTabs = allTabs.filter((thisTab) => thisTab !== tab);
+      const otherTabLinks = allTabLinks.filter((thisTabLink) => thisTabLink !== tabLink);
+
+      tabLink.addEventListener("click", (event) => {
+        tabLink.classList.add("active");
+        tab.classList.add("active");
+        otherTabLinks.forEach((tabLink) => tabLink.classList.remove("active"));
+        otherTabs.forEach((tab) => tab.classList.remove("active"));
+      });
+    });
+  });
 });
