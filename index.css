@@ -1,0 +1,96 @@
+html {
+  font-family: sans-serif;
+  font-size: 11pt;
+}
+
+body {
+  background-color: whitesmoke;
+  margin: 0;
+  padding: 0.5rem;
+}
+
+fieldset.a {
+  border: 1px solid lightgray;
+  border-radius: 0.25rem;
+  margin-bottom: 1rem;
+  padding: 0.5rem;
+}
+
+legend.a {
+  color: slategray;
+}
+
+.transition-color {
+  transition: color 0.5s;
+}
+
+.flash {
+  color: skyblue;
+}
+
+.input-row {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+
+.input-row:not(:last-child) {
+  margin-bottom: 0.5rem;
+}
+
+.input-group {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  background-color: white;
+  border: 1px solid lightgray;
+  border-radius: 0.25rem;
+  padding: 0.25rem;
+}
+
+.label {
+  text-align: left;
+  color: slategray;
+  font-size: 0.9rem;
+}
+
+.input-group input,
+.input-group select {
+  flex-grow: 1;
+  min-width: 0;
+  text-align: left;
+  border-width: 0;
+  border-radius: 0.25rem;
+  font-size: 1rem;
+  background-color: transparent;
+  outline: none;
+  padding: 0;
+}
+
+table.a th {
+  font-weight: normal;
+  color: slategray;
+}
+
+table.a th, table.a td {
+  text-align: left;
+}
+
+.button-block {
+  width: 100%;
+  padding: 0.5rem;
+  background-color: slategray;
+  color: white;
+  border-width: 0;
+  border-radius: 0.25rem;
+}
+
+.display-none {
+  display: none;
+}
+
+#search-results {
+  max-height: 10rem;
+  overflow-y: scroll;
+  overflow-x: hidden;
+}
