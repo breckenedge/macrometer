@@ -134,9 +134,25 @@ function offServingGrams(product) {
   return 100;
 }
 
+async function fetchWithRetry(url, { retries = 2, backoffMs = 500 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) { return response }
+      if (attempt >= retries) { return response }
+    } catch (error) {
+      // Open Food Facts occasionally returns a 503 with no CORS headers,
+      // which the browser reports as a fetch/network failure rather than
+      // an HTTP error. Retry those the same as a normal 5xx.
+      if (attempt >= retries) { throw error }
+    }
+    await new Promise((resolve) => setTimeout(resolve, backoffMs * Math.pow(2, attempt)));
+  }
+}
+
 async function searchOpenFoodFacts(query) {
   const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=10`;
-  const response = await fetch(url);
+  const response = await fetchWithRetry(url);
   if (!response.ok) { throw new Error("Open Food Facts search failed") }
   const data = await response.json();
 
