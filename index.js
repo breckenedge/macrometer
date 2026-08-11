@@ -101,10 +101,12 @@ async function searchUsda(query, apiKey) {
       };
 
       const servingGrams = usdaServingGrams(food);
+      const brand = food.brandOwner || food.brandName;
+      const name = brand ? `${food.description} (${brand})` : food.description;
 
       return {
-        source: "USDA",
-        name: food.description,
+        source: food.dataType === "Branded" ? "USDA Branded" : "USDA",
+        name,
         calories: Math.round(nutrientValue(1008)),
         carb: Math.round(nutrientValue(1005)),
         protein: Math.round(nutrientValue(1003)),
