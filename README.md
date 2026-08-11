@@ -60,9 +60,24 @@ host it somewhere else (GitHub Pages, a custom domain, etc.), you'll need to
 add that domain under **Authentication > Settings > Authorized domains** in
 the Firebase console, or the Google sign-in popup will fail.
 
+## Food search
+
+Typing a food name searches two sources at once, tagged in the results list
+so you can tell them apart:
+
+- **USDA FoodData Central** — best for raw/whole ingredients (what you'd
+  cook with). Needs a free API key: sign up at
+  https://api.data.gov/signup and paste the key into Settings > Food Search.
+- **Open Food Facts** — best for packaged/branded products. No API key
+  needed, always searched.
+
+Both return nutrition per 100g, so a selected result fills in the macro
+fields and sets the serving size to 100g — adjust from there if you weighed
+out something different.
+
 ## Data model
 
-- `users/{uid}/data/settings` — daily macro targets + NutritionX API creds.
+- `users/{uid}/data/settings` — daily macro targets + USDA API key.
 - `users/{uid}/events/{eventId}` — individual tracked food log entries.
 
 Each signed-in account only sees its own data.

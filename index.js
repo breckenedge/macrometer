@@ -60,6 +60,51 @@ async function removeEvent(key) {
   await deleteDoc(doc(db, "users", currentUser.uid, "events", key));
 }
 
+async function searchUsda(query, apiKey) {
+  if (!apiKey) { return [] }
+
+  const url = `https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(apiKey)}&query=${encodeURIComponent(query)}&pageSize=10`;
+  const response = await fetch(url);
+  if (!response.ok) { throw new Error("USDA search failed") }
+  const data = await response.json();
+
+  return (data.foods || []).map((food) => {
+    const nutrientValue = (nutrientId) => {
+      const nutrient = food.foodNutrients.find((n) => n.nutrientId === nutrientId);
+      return nutrient ? nutrient.value : 0;
+    };
+
+    return {
+      source: "USDA",
+      name: food.description,
+      calories: Math.round(nutrientValue(1008)),
+      carb: Math.round(nutrientValue(1005)),
+      protein: Math.round(nutrientValue(1003)),
+      fat: Math.round(nutrientValue(1004)),
+      servingGrams: 100,
+    };
+  });
+}
+
+async function searchOpenFoodFacts(query) {
+  const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=10`;
+  const response = await fetch(url);
+  if (!response.ok) { throw new Error("Open Food Facts search failed") }
+  const data = await response.json();
+
+  return (data.products || [])
+    .filter((product) => product.product_name && product.nutriments)
+    .map((product) => ({
+      source: "Open Food Facts",
+      name: product.brands ? `${product.product_name} (${product.brands})` : product.product_name,
+      calories: Math.round(product.nutriments["energy-kcal_100g"] || 0),
+      carb: Math.round(product.nutriments["carbohydrates_100g"] || 0),
+      protein: Math.round(product.nutriments["proteins_100g"] || 0),
+      fat: Math.round(product.nutriments["fat_100g"] || 0),
+      servingGrams: 100,
+    }));
+}
+
 function groupArrayByKey(array, key) {
   const output = {};
   array.forEach((item) => {
@@ -107,8 +152,7 @@ window.addEventListener("DOMContentLoaded", () => {
     carb: document.getElementById("settings.carb"),
     protein: document.getElementById("settings.protein"),
     fat: document.getElementById("settings.fat"),
-    nutritionxApiId: document.getElementById("settings.nutritionx-api-id"),
-    nutritionxApiKey: document.getElementById("settings.nutritionx-api-key"),
+    usdaApiKey: document.getElementById("settings.usda-api-key"),
   };
   const trackFields = {
     foodName: document.getElementById("track.foodName"),
@@ -125,6 +169,7 @@ window.addEventListener("DOMContentLoaded", () => {
   };
   const searchQueryField = document.getElementById("track.foodName");
   const servingQuantityField = document.getElementById("track.servingQuantity")
+  const servingUnitField = document.getElementById("track.servingUnit")
   const searchResultsOutlet = document.getElementById("search-results");
   const trackForm = document.getElementById("track");
   const history = document.getElementById("history");
@@ -152,38 +197,28 @@ window.addEventListener("DOMContentLoaded", () => {
 
   async function querySearchResults(event) {
     event.preventDefault();
-    const { nutritionxApiId, nutritionxApiKey } = await getSettings();
-
-    if (!nutritionxApiId || !nutritionxApiKey) { return }
 
     const query = searchQueryField.value;
 
-    if (!query || query.length < 4) {
+    if (!query || query.length < 3) {
       updateSearchResults([]);
       return
     }
 
-    const searchUrl = `https://trackapi.nutritionix.com/v2/search/instant?query=${encodeURI(query)}`;
+    const { usdaApiKey } = await getSettings();
 
-    fetch(searchUrl, {
-      headers: {
-        "x-app-id": nutritionxApiId,
-        "x-app-key": nutritionxApiKey,
-      }
-    }).then((response) => {
-      if (response.ok) { return response.json() }
-      throw "Error fetching results."
-    }).then((data) => {
-      updateSearchResults(data);
-    }).catch((error) => {
-      console.error(error);
-    });
+    const [usdaResults, offResults] = await Promise.all([
+      searchUsda(query, usdaApiKey).catch((error) => { console.error(error); return [] }),
+      searchOpenFoodFacts(query).catch((error) => { console.error(error); return [] }),
+    ]);
+
+    updateSearchResults([...usdaResults, ...offResults]);
   }
 
   function updateSearchResults(results) {
     searchResultsOutlet.innerHTML = "";
 
-    results.common.forEach((result) => {
+    results.forEach((result) => {
       const row = document.createElement("div");
       const label = document.createElement("label");
       const input = document.createElement("input");
@@ -191,7 +226,7 @@ window.addEventListener("DOMContentLoaded", () => {
       input.setAttribute("name", "selected-food");
       input.setAttribute("class", "display-none");
       label.appendChild(input);
-      label.appendChild(document.createTextNode(result.food_name))
+      label.appendChild(document.createTextNode(`${result.name} · ${result.source}`))
       input.addEventListener("click", () => selectSearchResult(result));
       row.appendChild(label);
       searchResultsOutlet.appendChild(row);
@@ -207,39 +242,17 @@ window.addEventListener("DOMContentLoaded", () => {
 
   searchQueryField.addEventListener("blur", () => setTimeout(hideSearchResults, 100));
 
-  async function selectSearchResult(result) {
+  function selectSearchResult(result) {
     hideSearchResults();
-    searchQueryField.value = result.food_name;
+    searchQueryField.value = result.name;
 
-    const { nutritionxApiId, nutritionxApiKey } = await getSettings();
-    if (!nutritionxApiId || !nutritionxApiKey) { return }
-
-    const itemUrl = 'https://trackapi.nutritionix.com/v2/natural/nutrients';
-
-    fetch(itemUrl, {
-      method: 'POST',
-      headers: {
-        "Content-Type": "application/json",
-        "x-app-id": nutritionxApiId,
-        "x-app-key": nutritionxApiKey,
-      },
-      body: JSON.stringify({
-        query: result.food_name,
-      }),
-    }).then((response) => {
-      if (response.ok) { return response.json() }
-      throw "Error fetching item details"
-    }).then((data) => {
-      const food = data.foods[0];
-      trackFields.calories.value = Math.round(food.nf_calories);
-      trackFields.carb.value = Math.round(food.nf_total_carbohydrate);
-      trackFields.protein.value = Math.round(food.nf_protein);
-      trackFields.fat.value = Math.round(food.nf_total_fat);
-      servingQuantityField.value = Math.round(food.serving_weight_grams)
-      servingQuantityField.focus();
-    }).catch((error) => {
-      console.error(error);
-    });
+    trackFields.calories.value = result.calories;
+    trackFields.carb.value = result.carb;
+    trackFields.protein.value = result.protein;
+    trackFields.fat.value = result.fat;
+    servingQuantityField.value = result.servingGrams;
+    servingUnitField.value = "g";
+    servingQuantityField.focus();
   }
 
   settingsForm.addEventListener("submit", async (event) => {
@@ -249,8 +262,7 @@ window.addEventListener("DOMContentLoaded", () => {
       carb: parseInt(settingsFields.carb.value),
       protein: parseInt(settingsFields.protein.value),
       fat: parseInt(settingsFields.fat.value),
-      nutritionxApiId: settingsFields.nutritionxApiId.value,
-      nutritionxApiKey: settingsFields.nutritionxApiKey.value,
+      usdaApiKey: settingsFields.usdaApiKey.value,
     }
     await storeSettings(settings);
     loadRemaining();
@@ -282,7 +294,7 @@ window.addEventListener("DOMContentLoaded", () => {
   async function loadSettings() {
     const settings = await getSettings();
 
-    ["calories", "carb", "protein", "fat", "nutritionxApiId", "nutritionxApiKey"].forEach((fieldName) => {
+    ["calories", "carb", "protein", "fat", "usdaApiKey"].forEach((fieldName) => {
       if (!settings[fieldName]) { return }
 
       settingsFields[fieldName].value = settings[fieldName];
@@ -389,10 +401,9 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Prevent Safari trying to fill out these fields.
+  // Prevent Safari trying to fill out this field.
   setTimeout(() => {
-    settingsFields.nutritionxApiId.removeAttribute("disabled");
-    settingsFields.nutritionxApiKey.removeAttribute("disabled");
+    settingsFields.usdaApiKey.removeAttribute("disabled");
   }, 1000);
 
   Array.from(document.getElementsByClassName("tabs")).forEach((tagContainer) => {
