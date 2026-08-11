@@ -77,6 +77,9 @@ async function searchUsda(query, apiKey) {
         return nutrient ? nutrient.value : 0;
       };
 
+      const servingSize = Number(food.servingSize);
+      const servingGrams = food.servingSizeUnit === "g" && servingSize > 0 ? Math.round(servingSize) : 100;
+
       return {
         source: "USDA",
         name: food.description,
@@ -84,7 +87,7 @@ async function searchUsda(query, apiKey) {
         carb: Math.round(nutrientValue(1005)),
         protein: Math.round(nutrientValue(1003)),
         fat: Math.round(nutrientValue(1004)),
-        servingGrams: 100,
+        servingGrams,
       };
     })
     .filter((result) => result.calories || result.carb || result.protein || result.fat);
@@ -98,15 +101,20 @@ async function searchOpenFoodFacts(query) {
 
   return (data.products || [])
     .filter((product) => product.product_name && product.nutriments)
-    .map((product) => ({
-      source: "Open Food Facts",
-      name: product.brands ? `${product.product_name} (${product.brands})` : product.product_name,
-      calories: Math.round(product.nutriments["energy-kcal_100g"] || 0),
-      carb: Math.round(product.nutriments["carbohydrates_100g"] || 0),
-      protein: Math.round(product.nutriments["proteins_100g"] || 0),
-      fat: Math.round(product.nutriments["fat_100g"] || 0),
-      servingGrams: 100,
-    }));
+    .map((product) => {
+      const servingQuantity = Number(product.serving_quantity);
+      const servingGrams = servingQuantity > 0 ? Math.round(servingQuantity) : 100;
+
+      return {
+        source: "Open Food Facts",
+        name: product.brands ? `${product.product_name} (${product.brands})` : product.product_name,
+        calories: Math.round(product.nutriments["energy-kcal_100g"] || 0),
+        carb: Math.round(product.nutriments["carbohydrates_100g"] || 0),
+        protein: Math.round(product.nutriments["proteins_100g"] || 0),
+        fat: Math.round(product.nutriments["fat_100g"] || 0),
+        servingGrams,
+      };
+    });
 }
 
 function groupArrayByKey(array, key) {
@@ -232,7 +240,7 @@ window.addEventListener("DOMContentLoaded", () => {
       input.setAttribute("name", "selected-food");
       input.setAttribute("class", "display-none");
       label.appendChild(input);
-      label.appendChild(document.createTextNode(`${result.name} · ${result.source}`))
+      label.appendChild(document.createTextNode(`${result.name} · ${result.source}, ${result.servingGrams}g serving`))
       input.addEventListener("click", () => selectSearchResult(result));
       row.appendChild(label);
       searchResultsOutlet.appendChild(row);
