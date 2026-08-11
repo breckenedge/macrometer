@@ -62,6 +62,29 @@ async function removeEvent(key) {
   await deleteDoc(doc(db, "users", currentUser.uid, "events", key));
 }
 
+function usdaServingGrams(food) {
+  // Branded foods carry an explicit serving size.
+  const servingSize = Number(food.servingSize);
+  if (food.servingSizeUnit === "g" && servingSize > 0) {
+    return Math.round(servingSize);
+  }
+
+  // Raw-ingredient entries (Foundation, SR Legacy, Survey) instead carry a
+  // list of household measures (e.g. "1 medium") with a gram weight each.
+  // Prefer the most commonly cited one (lowest rank) that's actually in grams.
+  if (Array.isArray(food.foodMeasures) && food.foodMeasures.length > 0) {
+    const measures = food.foodMeasures
+      .filter((measure) => Number(measure.gramWeight) > 0)
+      .sort((a, b) => (a.rank || 0) - (b.rank || 0));
+    if (measures.length > 0) {
+      return Math.round(Number(measures[0].gramWeight));
+    }
+  }
+
+  // No portion data available at all — fall back to 100g.
+  return 100;
+}
+
 async function searchUsda(query, apiKey) {
   if (!apiKey) { return [] }
 
@@ -77,8 +100,7 @@ async function searchUsda(query, apiKey) {
         return nutrient ? nutrient.value : 0;
       };
 
-      const servingSize = Number(food.servingSize);
-      const servingGrams = food.servingSizeUnit === "g" && servingSize > 0 ? Math.round(servingSize) : 100;
+      const servingGrams = usdaServingGrams(food);
 
       return {
         source: "USDA",
@@ -93,6 +115,25 @@ async function searchUsda(query, apiKey) {
     .filter((result) => result.calories || result.carb || result.protein || result.fat);
 }
 
+function offServingGrams(product) {
+  // Open Food Facts pre-parses the serving size into grams when it can.
+  const servingQuantity = Number(product.serving_quantity);
+  if (servingQuantity > 0) {
+    return Math.round(servingQuantity);
+  }
+
+  // Otherwise fall back to pulling a gram amount out of the free-text
+  // serving_size field, e.g. "1 bar (40g)" or "40 g".
+  if (typeof product.serving_size === "string") {
+    const match = product.serving_size.match(/([\d.]+)\s*g\b/i);
+    if (match) {
+      return Math.round(parseFloat(match[1]));
+    }
+  }
+
+  return 100;
+}
+
 async function searchOpenFoodFacts(query) {
   const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=10`;
   const response = await fetch(url);
@@ -102,8 +143,7 @@ async function searchOpenFoodFacts(query) {
   return (data.products || [])
     .filter((product) => product.product_name && product.nutriments)
     .map((product) => {
-      const servingQuantity = Number(product.serving_quantity);
-      const servingGrams = servingQuantity > 0 ? Math.round(servingQuantity) : 100;
+      const servingGrams = offServingGrams(product);
 
       return {
         source: "Open Food Facts",
