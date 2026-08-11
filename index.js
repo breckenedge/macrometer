@@ -29,6 +29,8 @@ enableIndexedDbPersistence(db).catch(() => {});
 
 let currentUser = null;
 
+const OUNCES_TO_GRAMS = 28.3495;
+
 function formatDate(d) {
   const year = d.getFullYear();
   const month = (d.getMonth() + 1).toString().padStart(2, "0");
@@ -177,6 +179,8 @@ window.addEventListener("DOMContentLoaded", () => {
   const history = document.getElementById("history");
   const searchResultsContainer = document.getElementById("search-results-container");
 
+  let selectedFoodMacrosPer100g = null;
+
   function showAuthError(error) {
     authError.innerText = error.code ? error.code.replace("auth/", "").replaceAll("-", " ") : error.message;
     authError.classList.remove("display-none");
@@ -248,14 +252,36 @@ window.addEventListener("DOMContentLoaded", () => {
     hideSearchResults();
     searchQueryField.value = result.name;
 
-    trackFields.calories.value = result.calories;
-    trackFields.carb.value = result.carb;
-    trackFields.protein.value = result.protein;
-    trackFields.fat.value = result.fat;
-    servingQuantityField.value = result.servingGrams;
+    selectedFoodMacrosPer100g = {
+      calories: result.calories,
+      carb: result.carb,
+      protein: result.protein,
+      fat: result.fat,
+    };
+
     servingUnitField.value = "g";
+    servingQuantityField.value = result.servingGrams;
+    updateMacrosFromServing();
     servingQuantityField.focus();
   }
+
+  function updateMacrosFromServing() {
+    if (!selectedFoodMacrosPer100g) { return }
+
+    const quantity = parseFloat(servingQuantityField.value);
+    if (!quantity || quantity <= 0) { return }
+
+    const grams = servingUnitField.value === "oz" ? quantity * OUNCES_TO_GRAMS : quantity;
+    const multiplier = grams / 100;
+
+    trackFields.calories.value = Math.round(selectedFoodMacrosPer100g.calories * multiplier);
+    trackFields.carb.value = Math.round(selectedFoodMacrosPer100g.carb * multiplier);
+    trackFields.protein.value = Math.round(selectedFoodMacrosPer100g.protein * multiplier);
+    trackFields.fat.value = Math.round(selectedFoodMacrosPer100g.fat * multiplier);
+  }
+
+  servingQuantityField.addEventListener("input", updateMacrosFromServing);
+  servingUnitField.addEventListener("change", updateMacrosFromServing);
 
   settingsForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -279,14 +305,18 @@ window.addEventListener("DOMContentLoaded", () => {
     const carb = parseInt(trackFields.carb.value);
     const protein = parseInt(trackFields.protein.value);
     const fat = parseInt(trackFields.fat.value);
+    const servingQuantity = parseFloat(servingQuantityField.value) || null;
+    const servingUnit = servingUnitField.value;
 
-    await storeEvent({date: formatDate(date), foodName, calories, carb, protein, fat});
+    await storeEvent({date: formatDate(date), foodName, calories, carb, protein, fat, servingQuantity, servingUnit});
 
     ["foodName", "calories", "carb", "protein", "fat"].forEach((fieldName) => {
       trackFields[fieldName].value = "";
     });
 
     servingQuantityField.value = "";
+    servingUnitField.value = "g";
+    selectedFoodMacrosPer100g = null;
 
     hideSearchResults();
     loadHistory();
