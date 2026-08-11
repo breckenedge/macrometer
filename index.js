@@ -29,6 +29,8 @@ enableIndexedDbPersistence(db).catch(() => {});
 
 let currentUser = null;
 
+const OUNCES_TO_GRAMS = 28.3495;
+
 function formatDate(d) {
   const year = d.getFullYear();
   const month = (d.getMonth() + 1).toString().padStart(2, "0");
@@ -58,6 +60,101 @@ async function storeEvent(event) {
 
 async function removeEvent(key) {
   await deleteDoc(doc(db, "users", currentUser.uid, "events", key));
+}
+
+function usdaServingGrams(food) {
+  // Branded foods carry an explicit serving size.
+  const servingSize = Number(food.servingSize);
+  if (food.servingSizeUnit === "g" && servingSize > 0) {
+    return Math.round(servingSize);
+  }
+
+  // Raw-ingredient entries (Foundation, SR Legacy, Survey) instead carry a
+  // list of household measures (e.g. "1 medium") with a gram weight each.
+  // Prefer the most commonly cited one (lowest rank) that's actually in grams.
+  if (Array.isArray(food.foodMeasures) && food.foodMeasures.length > 0) {
+    const measures = food.foodMeasures
+      .filter((measure) => Number(measure.gramWeight) > 0)
+      .sort((a, b) => (a.rank || 0) - (b.rank || 0));
+    if (measures.length > 0) {
+      return Math.round(Number(measures[0].gramWeight));
+    }
+  }
+
+  // No portion data available at all — fall back to 100g.
+  return 100;
+}
+
+async function searchUsda(query, apiKey) {
+  if (!apiKey) { return [] }
+
+  const url = `https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(apiKey)}&query=${encodeURIComponent(query)}&pageSize=10`;
+  const response = await fetch(url);
+  if (!response.ok) { throw new Error("USDA search failed") }
+  const data = await response.json();
+
+  return (data.foods || [])
+    .map((food) => {
+      const nutrientValue = (nutrientId) => {
+        const nutrient = food.foodNutrients.find((n) => n.nutrientId === nutrientId);
+        return nutrient ? nutrient.value : 0;
+      };
+
+      const servingGrams = usdaServingGrams(food);
+
+      return {
+        source: "USDA",
+        name: food.description,
+        calories: Math.round(nutrientValue(1008)),
+        carb: Math.round(nutrientValue(1005)),
+        protein: Math.round(nutrientValue(1003)),
+        fat: Math.round(nutrientValue(1004)),
+        servingGrams,
+      };
+    })
+    .filter((result) => result.calories || result.carb || result.protein || result.fat);
+}
+
+function offServingGrams(product) {
+  // Open Food Facts pre-parses the serving size into grams when it can.
+  const servingQuantity = Number(product.serving_quantity);
+  if (servingQuantity > 0) {
+    return Math.round(servingQuantity);
+  }
+
+  // Otherwise fall back to pulling a gram amount out of the free-text
+  // serving_size field, e.g. "1 bar (40g)" or "40 g".
+  if (typeof product.serving_size === "string") {
+    const match = product.serving_size.match(/([\d.]+)\s*g\b/i);
+    if (match) {
+      return Math.round(parseFloat(match[1]));
+    }
+  }
+
+  return 100;
+}
+
+async function searchOpenFoodFacts(query) {
+  const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}&search_simple=1&action=process&json=1&page_size=10`;
+  const response = await fetch(url);
+  if (!response.ok) { throw new Error("Open Food Facts search failed") }
+  const data = await response.json();
+
+  return (data.products || [])
+    .filter((product) => product.product_name && product.nutriments)
+    .map((product) => {
+      const servingGrams = offServingGrams(product);
+
+      return {
+        source: "Open Food Facts",
+        name: product.brands ? `${product.product_name} (${product.brands})` : product.product_name,
+        calories: Math.round(product.nutriments["energy-kcal_100g"] || 0),
+        carb: Math.round(product.nutriments["carbohydrates_100g"] || 0),
+        protein: Math.round(product.nutriments["proteins_100g"] || 0),
+        fat: Math.round(product.nutriments["fat_100g"] || 0),
+        servingGrams,
+      };
+    });
 }
 
 function groupArrayByKey(array, key) {
@@ -107,8 +204,7 @@ window.addEventListener("DOMContentLoaded", () => {
     carb: document.getElementById("settings.carb"),
     protein: document.getElementById("settings.protein"),
     fat: document.getElementById("settings.fat"),
-    nutritionxApiId: document.getElementById("settings.nutritionx-api-id"),
-    nutritionxApiKey: document.getElementById("settings.nutritionx-api-key"),
+    usdaApiKey: document.getElementById("settings.usda-api-key"),
   };
   const trackFields = {
     foodName: document.getElementById("track.foodName"),
@@ -125,10 +221,13 @@ window.addEventListener("DOMContentLoaded", () => {
   };
   const searchQueryField = document.getElementById("track.foodName");
   const servingQuantityField = document.getElementById("track.servingQuantity")
+  const servingUnitField = document.getElementById("track.servingUnit")
   const searchResultsOutlet = document.getElementById("search-results");
   const trackForm = document.getElementById("track");
   const history = document.getElementById("history");
   const searchResultsContainer = document.getElementById("search-results-container");
+
+  let selectedFoodMacrosPer100g = null;
 
   function showAuthError(error) {
     authError.innerText = error.code ? error.code.replace("auth/", "").replaceAll("-", " ") : error.message;
@@ -152,38 +251,28 @@ window.addEventListener("DOMContentLoaded", () => {
 
   async function querySearchResults(event) {
     event.preventDefault();
-    const { nutritionxApiId, nutritionxApiKey } = await getSettings();
-
-    if (!nutritionxApiId || !nutritionxApiKey) { return }
 
     const query = searchQueryField.value;
 
-    if (!query || query.length < 4) {
+    if (!query || query.length < 3) {
       updateSearchResults([]);
       return
     }
 
-    const searchUrl = `https://trackapi.nutritionix.com/v2/search/instant?query=${encodeURI(query)}`;
+    const { usdaApiKey } = await getSettings();
 
-    fetch(searchUrl, {
-      headers: {
-        "x-app-id": nutritionxApiId,
-        "x-app-key": nutritionxApiKey,
-      }
-    }).then((response) => {
-      if (response.ok) { return response.json() }
-      throw "Error fetching results."
-    }).then((data) => {
-      updateSearchResults(data);
-    }).catch((error) => {
-      console.error(error);
-    });
+    const [usdaResults, offResults] = await Promise.all([
+      searchUsda(query, usdaApiKey).catch((error) => { console.error(error); return [] }),
+      searchOpenFoodFacts(query).catch((error) => { console.error(error); return [] }),
+    ]);
+
+    updateSearchResults([...usdaResults, ...offResults]);
   }
 
   function updateSearchResults(results) {
     searchResultsOutlet.innerHTML = "";
 
-    results.common.forEach((result) => {
+    results.forEach((result) => {
       const row = document.createElement("div");
       const label = document.createElement("label");
       const input = document.createElement("input");
@@ -191,7 +280,7 @@ window.addEventListener("DOMContentLoaded", () => {
       input.setAttribute("name", "selected-food");
       input.setAttribute("class", "display-none");
       label.appendChild(input);
-      label.appendChild(document.createTextNode(result.food_name))
+      label.appendChild(document.createTextNode(`${result.name} · ${result.source}, ${result.servingGrams}g serving`))
       input.addEventListener("click", () => selectSearchResult(result));
       row.appendChild(label);
       searchResultsOutlet.appendChild(row);
@@ -207,40 +296,40 @@ window.addEventListener("DOMContentLoaded", () => {
 
   searchQueryField.addEventListener("blur", () => setTimeout(hideSearchResults, 100));
 
-  async function selectSearchResult(result) {
+  function selectSearchResult(result) {
     hideSearchResults();
-    searchQueryField.value = result.food_name;
+    searchQueryField.value = result.name;
 
-    const { nutritionxApiId, nutritionxApiKey } = await getSettings();
-    if (!nutritionxApiId || !nutritionxApiKey) { return }
+    selectedFoodMacrosPer100g = {
+      calories: result.calories,
+      carb: result.carb,
+      protein: result.protein,
+      fat: result.fat,
+    };
 
-    const itemUrl = 'https://trackapi.nutritionix.com/v2/natural/nutrients';
-
-    fetch(itemUrl, {
-      method: 'POST',
-      headers: {
-        "Content-Type": "application/json",
-        "x-app-id": nutritionxApiId,
-        "x-app-key": nutritionxApiKey,
-      },
-      body: JSON.stringify({
-        query: result.food_name,
-      }),
-    }).then((response) => {
-      if (response.ok) { return response.json() }
-      throw "Error fetching item details"
-    }).then((data) => {
-      const food = data.foods[0];
-      trackFields.calories.value = Math.round(food.nf_calories);
-      trackFields.carb.value = Math.round(food.nf_total_carbohydrate);
-      trackFields.protein.value = Math.round(food.nf_protein);
-      trackFields.fat.value = Math.round(food.nf_total_fat);
-      servingQuantityField.value = Math.round(food.serving_weight_grams)
-      servingQuantityField.focus();
-    }).catch((error) => {
-      console.error(error);
-    });
+    servingUnitField.value = "g";
+    servingQuantityField.value = result.servingGrams;
+    updateMacrosFromServing();
+    servingQuantityField.focus();
   }
+
+  function updateMacrosFromServing() {
+    if (!selectedFoodMacrosPer100g) { return }
+
+    const quantity = parseFloat(servingQuantityField.value);
+    if (!quantity || quantity <= 0) { return }
+
+    const grams = servingUnitField.value === "oz" ? quantity * OUNCES_TO_GRAMS : quantity;
+    const multiplier = grams / 100;
+
+    trackFields.calories.value = Math.round(selectedFoodMacrosPer100g.calories * multiplier);
+    trackFields.carb.value = Math.round(selectedFoodMacrosPer100g.carb * multiplier);
+    trackFields.protein.value = Math.round(selectedFoodMacrosPer100g.protein * multiplier);
+    trackFields.fat.value = Math.round(selectedFoodMacrosPer100g.fat * multiplier);
+  }
+
+  servingQuantityField.addEventListener("input", updateMacrosFromServing);
+  servingUnitField.addEventListener("change", updateMacrosFromServing);
 
   settingsForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -249,8 +338,7 @@ window.addEventListener("DOMContentLoaded", () => {
       carb: parseInt(settingsFields.carb.value),
       protein: parseInt(settingsFields.protein.value),
       fat: parseInt(settingsFields.fat.value),
-      nutritionxApiId: settingsFields.nutritionxApiId.value,
-      nutritionxApiKey: settingsFields.nutritionxApiKey.value,
+      usdaApiKey: settingsFields.usdaApiKey.value,
     }
     await storeSettings(settings);
     loadRemaining();
@@ -265,14 +353,18 @@ window.addEventListener("DOMContentLoaded", () => {
     const carb = parseInt(trackFields.carb.value);
     const protein = parseInt(trackFields.protein.value);
     const fat = parseInt(trackFields.fat.value);
+    const servingQuantity = parseFloat(servingQuantityField.value) || null;
+    const servingUnit = servingUnitField.value;
 
-    await storeEvent({date: formatDate(date), foodName, calories, carb, protein, fat});
+    await storeEvent({date: formatDate(date), foodName, calories, carb, protein, fat, servingQuantity, servingUnit});
 
     ["foodName", "calories", "carb", "protein", "fat"].forEach((fieldName) => {
       trackFields[fieldName].value = "";
     });
 
     servingQuantityField.value = "";
+    servingUnitField.value = "g";
+    selectedFoodMacrosPer100g = null;
 
     hideSearchResults();
     loadHistory();
@@ -282,7 +374,7 @@ window.addEventListener("DOMContentLoaded", () => {
   async function loadSettings() {
     const settings = await getSettings();
 
-    ["calories", "carb", "protein", "fat", "nutritionxApiId", "nutritionxApiKey"].forEach((fieldName) => {
+    ["calories", "carb", "protein", "fat", "usdaApiKey"].forEach((fieldName) => {
       if (!settings[fieldName]) { return }
 
       settingsFields[fieldName].value = settings[fieldName];
@@ -389,10 +481,9 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Prevent Safari trying to fill out these fields.
+  // Prevent Safari trying to fill out this field.
   setTimeout(() => {
-    settingsFields.nutritionxApiId.removeAttribute("disabled");
-    settingsFields.nutritionxApiKey.removeAttribute("disabled");
+    settingsFields.usdaApiKey.removeAttribute("disabled");
   }, 1000);
 
   Array.from(document.getElementsByClassName("tabs")).forEach((tagContainer) => {
