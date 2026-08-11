@@ -1,3 +1,34 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
+import {
+  getAuth,
+  onAuthStateChanged,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+} from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
+import {
+  getFirestore,
+  enableIndexedDbPersistence,
+  doc,
+  getDoc,
+  setDoc,
+  collection,
+  addDoc,
+  deleteDoc,
+  getDocs,
+} from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const googleProvider = new GoogleAuthProvider();
+const db = getFirestore(app);
+
+// Lets the app keep working offline; syncs to Firestore once back online.
+enableIndexedDbPersistence(db).catch(() => {});
+
+let currentUser = null;
+
 function formatDate(d) {
   const year = d.getFullYear();
   const month = (d.getMonth() + 1).toString().padStart(2, "0");
@@ -5,14 +36,28 @@ function formatDate(d) {
   return `${year}-${month}-${date}`;
 }
 
-function storeObject(key, object) {
-  localStorage.setItem(key, JSON.stringify(object));
+async function getSettings() {
+  const snap = await getDoc(doc(db, "users", currentUser.uid, "data", "settings"));
+  return snap.exists() ? snap.data() : {};
 }
 
-function getObject(key) {
-  const objectJSON = localStorage.getItem(key)
-  if (!objectJSON) { return };
-  return JSON.parse(objectJSON);
+async function storeSettings(settings) {
+  await setDoc(doc(db, "users", currentUser.uid, "data", "settings"), settings);
+}
+
+async function getEvents() {
+  const snap = await getDocs(collection(db, "users", currentUser.uid, "events"));
+  const events = {};
+  snap.forEach((eventDoc) => { events[eventDoc.id] = eventDoc.data(); });
+  return events;
+}
+
+async function storeEvent(event) {
+  await addDoc(collection(db, "users", currentUser.uid, "events"), event);
+}
+
+async function removeEvent(key) {
+  await deleteDoc(doc(db, "users", currentUser.uid, "events", key));
 }
 
 function groupArrayByKey(array, key) {
@@ -49,6 +94,13 @@ function defer(ms) {
 }
 
 window.addEventListener("DOMContentLoaded", () => {
+  const authView = document.getElementById("auth-view");
+  const appView = document.getElementById("app-view");
+  const authGoogleBtn = document.getElementById("auth-google-btn");
+  const authError = document.getElementById("auth-error");
+  const accountEmail = document.getElementById("account-email");
+  const signOutBtn = document.getElementById("sign-out-btn");
+
   const settingsForm = document.getElementById("settings");
   const settingsFields = {
     calories: document.getElementById("settings.calories"),
@@ -78,11 +130,29 @@ window.addEventListener("DOMContentLoaded", () => {
   const history = document.getElementById("history");
   const searchResultsContainer = document.getElementById("search-results-container");
 
+  function showAuthError(error) {
+    authError.innerText = error.code ? error.code.replace("auth/", "").replaceAll("-", " ") : error.message;
+    authError.classList.remove("display-none");
+  }
+
+  function hideAuthError() {
+    authError.classList.add("display-none");
+  }
+
+  authGoogleBtn.addEventListener("click", () => {
+    hideAuthError();
+    signInWithPopup(auth, googleProvider).catch(showAuthError);
+  });
+
+  signOutBtn.addEventListener("click", () => {
+    signOut(auth);
+  });
+
   searchQueryField.addEventListener("keyup", debounce(querySearchResults, 300));
 
-  function querySearchResults(event) {
+  async function querySearchResults(event) {
     event.preventDefault();
-    const { nutritionxApiId, nutritionxApiKey } = getObject("settings");
+    const { nutritionxApiId, nutritionxApiKey } = await getSettings();
 
     if (!nutritionxApiId || !nutritionxApiKey) { return }
 
@@ -137,11 +207,11 @@ window.addEventListener("DOMContentLoaded", () => {
 
   searchQueryField.addEventListener("blur", () => setTimeout(hideSearchResults, 100));
 
-  function selectSearchResult(result) {
+  async function selectSearchResult(result) {
     hideSearchResults();
     searchQueryField.value = result.food_name;
 
-    const { nutritionxApiId, nutritionxApiKey } = getObject("settings");
+    const { nutritionxApiId, nutritionxApiKey } = await getSettings();
     if (!nutritionxApiId || !nutritionxApiKey) { return }
 
     const itemUrl = 'https://trackapi.nutritionix.com/v2/natural/nutrients';
@@ -172,7 +242,7 @@ window.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  settingsForm.addEventListener("submit", (event) => {
+  settingsForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const settings = {
       calories: parseInt(settingsFields.calories.value),
@@ -182,17 +252,11 @@ window.addEventListener("DOMContentLoaded", () => {
       nutritionxApiId: settingsFields.nutritionxApiId.value,
       nutritionxApiKey: settingsFields.nutritionxApiKey.value,
     }
-    storeObject("settings", settings);
+    await storeSettings(settings);
     loadRemaining();
   });
 
-  function storeEvent({date, foodName, calories, carb, protein, fat}) {
-    const events = getObject("events") || {};
-    events[Date.now()] = {date: formatDate(date), foodName, calories, carb, protein, fat};
-    storeObject("events", events);
-  }
-
-  trackForm.addEventListener("submit", (event) => {
+  trackForm.addEventListener("submit", async (event) => {
     event.preventDefault();
 
     const date = new Date();
@@ -202,7 +266,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const protein = parseInt(trackFields.protein.value);
     const fat = parseInt(trackFields.fat.value);
 
-    storeEvent({date, foodName, calories, carb, protein, fat});
+    await storeEvent({date: formatDate(date), foodName, calories, carb, protein, fat});
 
     ["foodName", "calories", "carb", "protein", "fat"].forEach((fieldName) => {
       trackFields[fieldName].value = "";
@@ -215,8 +279,8 @@ window.addEventListener("DOMContentLoaded", () => {
     loadRemaining();
   });
 
-  function loadSettings() {
-    const settings = getObject("settings") || {};
+  async function loadSettings() {
+    const settings = await getSettings();
 
     ["calories", "carb", "protein", "fat", "nutritionxApiId", "nutritionxApiKey"].forEach((fieldName) => {
       if (!settings[fieldName]) { return }
@@ -225,20 +289,18 @@ window.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  function deleteEvent(event, key) {
+  async function deleteEvent(event, key) {
     if (confirm("Are you sure?")) {
-      const events = getObject("events") || {};
-      delete(events[key]);
-      storeObject("events", events);
+      await removeEvent(key);
     };
     loadHistory();
     loadRemaining();
   };
 
-  function loadHistory() {
+  async function loadHistory() {
     history.innerHTML = "";
 
-    const events = getObject("events") || {};
+    const events = await getEvents();
     const eventsArray = Object.keys(events).map(key => ({ ...events[key], key: key })).sort((a, b) => a < b ? 1 : -1);
     const eventsByDate = groupArrayByKey(eventsArray, "date");
 
@@ -273,9 +335,9 @@ window.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  function loadRemaining({flash = true} = {}) {
-    const events = getObject("events") || {};
-    const settings = getObject("settings") || {};
+  async function loadRemaining({flash = true} = {}) {
+    const events = await getEvents();
+    const settings = await getSettings();
     const remaining = {
       calories: settings.calories || 0,
       carb: settings.carb || 0,
@@ -309,9 +371,23 @@ window.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  loadSettings();
-  loadHistory();
-  loadRemaining({flash: false});
+  onAuthStateChanged(auth, async (user) => {
+    currentUser = user;
+
+    if (user) {
+      authView.classList.add("display-none");
+      appView.classList.remove("display-none");
+      accountEmail.innerText = user.email;
+      hideAuthError();
+
+      await loadSettings();
+      await loadHistory();
+      await loadRemaining({flash: false});
+    } else {
+      appView.classList.add("display-none");
+      authView.classList.remove("display-none");
+    }
+  });
 
   // Prevent Safari trying to fill out these fields.
   setTimeout(() => {

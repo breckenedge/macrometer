@@ -93,6 +93,12 @@ table.a th, table.a td {
   display: none;
 }
 
+.error {
+  color: crimson;
+  font-size: 0.9rem;
+  margin-bottom: 0.5rem;
+}
+
 #search-results {
   max-height: 10rem;
   overflow-y: scroll;

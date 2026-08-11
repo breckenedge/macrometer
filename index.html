@@ -4,163 +4,188 @@
     <title>Macro Meter</title>
     <meta name="viewport" content="user-scalable=no, width=device-width"/>
     <link rel="stylesheet" media="all" href="index.css">
-    <script src="index.js"></script>
+    <script type="module" src="index.js"></script>
   </head>
   <body>
-    <div class="p-1">
+    <div id="auth-view" class="p-1">
       <fieldset class="a">
-        <legend class="a">Remaining Macros for Today</legend>
+        <legend class="a" id="auth-legend">Sign In</legend>
 
-        <div class="input-row">
-          <div>
-            <div class="label">Calories</div>
-            <div id="remaining.calories"></div>
-          </div>
+        <div id="auth-error" class="error display-none"></div>
 
-          <div>
-            <div class="label">Carb (g)</div>
-            <div id="remaining.carb"></div>
-          </div>
-
-          <div>
-            <div class="label">Protein (g)</div>
-            <div id="remaining.protein"></div>
-          </div>
-
-          <div>
-            <div class="label">Fat (g)</div>
-            <div id="remaining.fat"></div>
-          </div>
-        </div>
+        <button type="button" class="button-block" id="auth-google-btn">Sign in with Google</button>
       </fieldset>
     </div>
 
-    <div class="tabs">
-      <div class="tab-list">
-        <a href="#track-tab" class="active">Track</a>
-        <a href="#settings-tab">Settings</a>
-      </div>
-
-      <div id="track-tab" class="tab-content active">
-        <form id="track">
-          <fieldset class="a">
-            <legend class="a">Track food</legend>
-
-            <div class="input-row">
-              <div class="input-group">
-                <label for="track.foodName" class="label">Food name</label>
-                <input type="text" id="track.foodName" autofocus>
-                <div id="search-results-container" class="display-none">
-                  <div class="label">Suggestions</div>
-                  <div id="search-results"></div>
-                </div>
-              </div>
-
-              <div class="input-group">
-                <label for="track.servingQuantity" class="label">Serving size</label>
-                <div style="display: flex">
-                  <input type="number" id="track.servingQuantity" min="0" max="9999">
-                  <select id="track.servingUnit">
-                    <option value="g" selected>g</option>
-                    <option value="oz">oz</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div class="input-row">
-              <div class="input-group">
-                <label for="track.calories" class="label">Calories</label>
-                <input type="number" required id="track.calories" min="0" max="9999"/>
-              </div>
-
-              <div class="input-group">
-                <label for="track.carb" class="label">Carb</label>
-                <input type="number" required id="track.carb" min="0" max="999"/>
-              </div>
-
-              <div class="input-group">
-                <label for="track.protein" class="label">Protein</label>
-                <input type="number" required id="track.protein" min="0" max="999"/>
-              </div>
-
-              <div class="input-group">
-                <label for="track.fat" class="label">Fat</label>
-                <input type="number" required id="track.fat" min="0" max="999"/>
-              </div>
-            </div>
-
-            <button class="button-block">Track</button>
-          </fieldset>
-        </form>
-
+    <div id="app-view" class="display-none">
+      <div class="p-1">
         <fieldset class="a">
-          <legend class="a">Log Entries</legend>
+          <legend class="a">Remaining Macros for Today</legend>
 
-          <table width="100%" cellpadding="0" cellspacing="0" class="a">
-            <thead>
-              <tr>
-                <th class="label">Food name</th>
-                <th class="label">Calories</th>
-                <th class="label">Carb</th>
-                <th class="label">Protein</th>
-                <th class="label">Fat</th>
-                <th class="label"></th>
-              </tr>
-            </thead>
-            <tbody id="history"></tbody>
-          </table>
+          <div class="input-row">
+            <div>
+              <div class="label">Calories</div>
+              <div id="remaining.calories"></div>
+            </div>
+
+            <div>
+              <div class="label">Carb (g)</div>
+              <div id="remaining.carb"></div>
+            </div>
+
+            <div>
+              <div class="label">Protein (g)</div>
+              <div id="remaining.protein"></div>
+            </div>
+
+            <div>
+              <div class="label">Fat (g)</div>
+              <div id="remaining.fat"></div>
+            </div>
+          </div>
         </fieldset>
       </div>
 
-      <div id="settings-tab" class="tab-content">
-        <form id="settings">
+      <div class="tabs">
+        <div class="tab-list">
+          <a href="#track-tab" class="active">Track</a>
+          <a href="#settings-tab">Settings</a>
+        </div>
+
+        <div id="track-tab" class="tab-content active">
+          <form id="track">
+            <fieldset class="a">
+              <legend class="a">Track food</legend>
+
+              <div class="input-row">
+                <div class="input-group">
+                  <label for="track.foodName" class="label">Food name</label>
+                  <input type="text" id="track.foodName" autofocus>
+                  <div id="search-results-container" class="display-none">
+                    <div class="label">Suggestions</div>
+                    <div id="search-results"></div>
+                  </div>
+                </div>
+
+                <div class="input-group">
+                  <label for="track.servingQuantity" class="label">Serving size</label>
+                  <div style="display: flex">
+                    <input type="number" id="track.servingQuantity" min="0" max="9999">
+                    <select id="track.servingUnit">
+                      <option value="g" selected>g</option>
+                      <option value="oz">oz</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="input-row">
+                <div class="input-group">
+                  <label for="track.calories" class="label">Calories</label>
+                  <input type="number" required id="track.calories" min="0" max="9999"/>
+                </div>
+
+                <div class="input-group">
+                  <label for="track.carb" class="label">Carb</label>
+                  <input type="number" required id="track.carb" min="0" max="999"/>
+                </div>
+
+                <div class="input-group">
+                  <label for="track.protein" class="label">Protein</label>
+                  <input type="number" required id="track.protein" min="0" max="999"/>
+                </div>
+
+                <div class="input-group">
+                  <label for="track.fat" class="label">Fat</label>
+                  <input type="number" required id="track.fat" min="0" max="999"/>
+                </div>
+              </div>
+
+              <button class="button-block">Track</button>
+            </fieldset>
+          </form>
+
           <fieldset class="a">
-            <legend class="a">Daily Macro Targets</legend>
+            <legend class="a">Log Entries</legend>
 
-            <div class="input-row">
-              <div class="input-group">
-                <label for="settings.calories" class="label">Calories</label>
-                <input type="number" id="settings.calories" min="0" max="9999"/>
-              </div>
-
-              <div class="input-group">
-                <label for="settings.carb" class="label">Carb</label>
-                <input type="number" id="settings.carb" min="0" max="999"/>
-              </div>
-
-              <div class="input-group">
-                <label for="settings.protein" class="label">Protein</label>
-                <input type="number" id="settings.protein" min="0" max="999"/>
-              </div>
-
-              <div class="input-group">
-                <label for="settings.fat" class="label">Fat</label>
-                <input type="number" id="settings.fat" min="0" max="999"/>
-              </div>
-            </div>
+            <table width="100%" cellpadding="0" cellspacing="0" class="a">
+              <thead>
+                <tr>
+                  <th class="label">Food name</th>
+                  <th class="label">Calories</th>
+                  <th class="label">Carb</th>
+                  <th class="label">Protein</th>
+                  <th class="label">Fat</th>
+                  <th class="label"></th>
+                </tr>
+              </thead>
+              <tbody id="history"></tbody>
+            </table>
           </fieldset>
+        </div>
+
+        <div id="settings-tab" class="tab-content">
+          <form id="settings">
+            <fieldset class="a">
+              <legend class="a">Daily Macro Targets</legend>
+
+              <div class="input-row">
+                <div class="input-group">
+                  <label for="settings.calories" class="label">Calories</label>
+                  <input type="number" id="settings.calories" min="0" max="9999"/>
+                </div>
+
+                <div class="input-group">
+                  <label for="settings.carb" class="label">Carb</label>
+                  <input type="number" id="settings.carb" min="0" max="999"/>
+                </div>
+
+                <div class="input-group">
+                  <label for="settings.protein" class="label">Protein</label>
+                  <input type="number" id="settings.protein" min="0" max="999"/>
+                </div>
+
+                <div class="input-group">
+                  <label for="settings.fat" class="label">Fat</label>
+                  <input type="number" id="settings.fat" min="0" max="999"/>
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset class="a">
+              <legend class="a">NutritionX API</legend>
+
+              <div class="input-row">
+                <div class="input-group">
+                  <label for="settings.nutritionx-api-id" class="label">NutritionX API ID</label>
+                  <input id="settings.nutritionx-api-id" value="" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" disabled>
+                </div>
+              </div>
+
+              <div class="input-row">
+                <div class="input-group">
+                  <label for="settings.nutritionx-api-key" class="label">NutritionX API Key</label>
+                  <input type="password" id="settings.nutritionx-api-key" value="" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" disabled>
+                </div>
+              </div>
+            </fieldset>
+
+            <button class="button-block">Save</button>
+          </form>
 
           <fieldset class="a">
-            <legend class="a">NutritionX API</legend>
+            <legend class="a">Account</legend>
 
             <div class="input-row">
               <div class="input-group">
-                <label for="settings.nutritionx-api-id" class="label">NutritionX API ID</label>
-                <input id="settings.nutritionx-api-id" value="" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" disabled>
+                <div class="label">Signed in as</div>
+                <div id="account-email"></div>
               </div>
             </div>
 
-            <div class="input-row">
-              <div class="input-group">
-                <label for="settings.nutritionx-api-key" class="label">NutritionX API Key</label>
-                <input type="password" id="settings.nutritionx-api-key" value="" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" disabled>
-              </div>
-            </div>
+            <button type="button" class="button-block" id="sign-out-btn">Sign Out</button>
           </fieldset>
-
-          <button class="button-block">Save</button>
-        </form>
+        </div>
       </div>
     </div>
   </body>
