@@ -68,22 +68,24 @@ async function searchUsda(query, apiKey) {
   if (!response.ok) { throw new Error("USDA search failed") }
   const data = await response.json();
 
-  return (data.foods || []).map((food) => {
-    const nutrientValue = (nutrientId) => {
-      const nutrient = food.foodNutrients.find((n) => n.nutrientId === nutrientId);
-      return nutrient ? nutrient.value : 0;
-    };
+  return (data.foods || [])
+    .map((food) => {
+      const nutrientValue = (nutrientId) => {
+        const nutrient = food.foodNutrients.find((n) => n.nutrientId === nutrientId);
+        return nutrient ? nutrient.value : 0;
+      };
 
-    return {
-      source: "USDA",
-      name: food.description,
-      calories: Math.round(nutrientValue(1008)),
-      carb: Math.round(nutrientValue(1005)),
-      protein: Math.round(nutrientValue(1003)),
-      fat: Math.round(nutrientValue(1004)),
-      servingGrams: 100,
-    };
-  });
+      return {
+        source: "USDA",
+        name: food.description,
+        calories: Math.round(nutrientValue(1008)),
+        carb: Math.round(nutrientValue(1005)),
+        protein: Math.round(nutrientValue(1003)),
+        fat: Math.round(nutrientValue(1004)),
+        servingGrams: 100,
+      };
+    })
+    .filter((result) => result.calories || result.carb || result.protein || result.fat);
 }
 
 async function searchOpenFoodFacts(query) {
